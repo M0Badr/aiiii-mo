@@ -67,15 +67,20 @@ client.on("message", async (channel, tags, message, self) => {
       "contents": [
         { "role": "user", "parts": [{ "text": prompt }] }
       ],
-      // هنا التعديل: إضافة تعليمات النظام
       "systemInstruction": {
         "parts": [{ "text": SYSTEM_PROMPT }]
       },
-      // هنا التعديل: تجميع الإعدادات في generationConfig
       "generationConfig": {
-        "temperature": 0.7, // خليته أعلى شوية عشان يبقى مبدع
-        "maxOutputTokens": 150 // كفاية جداً لرد شات
-      }
+        "temperature": 0.7,
+        "maxOutputTokens": 200
+      },
+      // الإضافة الجديدة: إلغاء فلاتر الأمان عشان ميعملش بلوك
+      "safetySettings": [
+        { "category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE" },
+        { "category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE" },
+        { "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE" },
+        { "category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE" }
+      ]
     };
 
     const controller = new AbortController();
@@ -97,11 +102,19 @@ client.on("message", async (channel, tags, message, self) => {
     }
 
     const json = await apiRes.json();
-    let answer = json?.candidates?.[0]?.content?.parts?.[0]?.text || "معلش مش قادر أرد دلوقتي.";
+    
+    // سطر مهم جداً: هيطبع رد جوجل في اللوج عشان نشوف المشكلة فين لو مردش
+    console.log("Full Gemini Response:", JSON.stringify(json)); 
 
-    // تنظيف الرد من أي سطور جديدة عشان يظهر حلو في تويتش
+    let answer = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+    // لو مفيش رد، نكتب السبب من JSON
+    if (!answer) {
+        answer = "جوجل مبعتش رد (ممكن بسبب فلاتر الأمان). بص على اللوج.";
+    }
+
+    // تنظيف الرد
     answer = answer.replace(/\n/g, ' ').trim();
-
     if (answer.length > RESPONSE_MAX_LENGTH) {
         answer = answer.slice(0, RESPONSE_MAX_LENGTH) + "...";
     }
