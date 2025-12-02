@@ -72,7 +72,7 @@ client.on("message", async (channel, tags, message, self) => {
       },
       "generationConfig": {
         "temperature": 0.7,
-        "maxOutputTokens": 200
+        "maxOutputTokens": 1000
       },
       // الإضافة الجديدة: إلغاء فلاتر الأمان عشان ميعملش بلوك
       "safetySettings": [
