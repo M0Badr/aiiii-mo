@@ -1,7 +1,7 @@
 // index.js
 import tmi from "tmi.js";
 import fetch from "node-fetch";
-import dotenv from "dotenv"; // يفضل استخدام مكتبة لقراءة ملف .env
+import dotenv from "dotenv";
 import http from "http";
 
 dotenv.config();
@@ -10,13 +10,16 @@ const BOT_USERNAME = process.env.TWITCH_USERNAME;
 const OAUTH = process.env.TWITCH_OAUTH;
 const CHANNEL = process.env.CHANNEL;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-1.5-flash"; 
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-flash-latest"; 
 const PREFIX = process.env.PREFIX || "!ai";
-const COOLDOWN_MS = Number(process.env.COOLDOWN_MS || 10000); // خليناها 10 ثواني
-const RESPONSE_MAX_LENGTH = Number(process.env.RESPONSE_MAX_LENGTH || 450); // تويتش آخره 500
-const REQUEST_TIMEOUT_MS = Number(process.env.REQUEST_TIMEOUT_MS || 15000);
+const RESPONSE_MAX_LENGTH = Number(process.env.RESPONSE_MAX_LENGTH || 450); 
+const REQUEST_TIMEOUT_MS = Number(process.env.REQUEST_TIMEOUT_MS || 20000);
 
-// تعليمات شخصية البوت (مهمة جداً عشان الردود تكون قصيرة ومناسبة للشات)
+// --- إعدادات الحماية والسرعة (مهمة جداً) ---
+const USER_COOLDOWN_MS = 10000; // المستخدم ينتظر 10 ثواني بين كل سؤال
+const GLOBAL_COOLDOWN_MS = 5000; // البوت يرتاح 5 ثواني كاملة بين كل رد والتاني (لحماية السيرفر)
+
+// تعليمات شخصية البوت
 const SYSTEM_PROMPT = "أنت مساعد ذكي في شات تويتش. ردودك يجب أن تكون قصيرة جداً، مضحكة، ومفيدة. لا تستخدم تنسيقات معقدة. تكلم باللهجة المصرية.";
 
 if (!BOT_USERNAME || !OAUTH || !CHANNEL || !GEMINI_API_KEY) {
@@ -24,7 +27,8 @@ if (!BOT_USERNAME || !OAUTH || !CHANNEL || !GEMINI_API_KEY) {
   process.exit(1);
 }
 
-const cooldowns = new Map();
+const userCooldowns = new Map();
+let lastGlobalRequestTime = 0; // متغير لتخزين وقت آخر طلب للبوت ككل
 
 const client = new tmi.Client({
   options: { debug: true },
@@ -39,28 +43,35 @@ client.on("message", async (channel, tags, message, self) => {
   if (!message.startsWith(PREFIX)) return;
 
   const username = tags["display-name"] || tags.username;
-  
-  // Cooldown Check
-  const last = cooldowns.get(username) || 0;
-  if (Date.now() - last < COOLDOWN_MS) {
-    // ممكن نلغي الرد هنا عشان منعملش زحمة في الشات لو حد بيعمل سبام
+
+  // 1. فحص "الفرامل العمومية" (Global Cooldown)
+  // لو البوت لسه رادد من أقل من 5 ثواني، هيتجاهل الرسالة دي عشان ميتحظرش
+  if (Date.now() - lastGlobalRequestTime < GLOBAL_COOLDOWN_MS) {
     return; 
   }
-  cooldowns.set(username, Date.now());
+
+  // 2. فحص المستخدم الواحد (User Cooldown)
+  const lastUserRequest = userCooldowns.get(username) || 0;
+  if (Date.now() - lastUserRequest < USER_COOLDOWN_MS) {
+    // ممكن نلغي الرد هنا عشان منعملش زحمة، أو نبعت رسالة تحذير
+    return; 
+  }
 
   const prompt = message.slice(PREFIX.length).trim();
   if (!prompt) return;
 
-  // Word Filter
+  // 3. فلتر الكلمات المحظورة
   const forbidden = (process.env.FORBIDDEN_WORDS || "").split(",").map(w => w.trim()).filter(w => w);
   if (forbidden.some(w => prompt.toLowerCase().includes(w.toLowerCase()))) {
-    return; // تجاهل الرسالة السيئة
+    return; 
   }
 
-  // Optional: Send a specific emoji to show bot is thinking (instead of text to reduce spam)
-  // client.say(channel, `@${username} 🤖...`); 
+  // تحديث التوقيتات قبل الإرسال
+  userCooldowns.set(username, Date.now());
+  lastGlobalRequestTime = Date.now(); // حجز الدور عشان محدش تاني يبعت في نفس اللحظة
 
   try {
+    // استخدام API v1beta لضمان دعم الموديلات الجديدة
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
 
     const body = {
@@ -71,10 +82,9 @@ client.on("message", async (channel, tags, message, self) => {
         "parts": [{ "text": SYSTEM_PROMPT }]
       },
       "generationConfig": {
-        "temperature": 0.7,
-        "maxOutputTokens": 1000
+        "temperature": 0.8,      // خليناه 0.8 عشان يبقى مبدع أكتر
+        "maxOutputTokens": 1000  // مساحة كافية عشان التفكير ميفصلش الرد
       },
-      // الإضافة الجديدة: إلغاء فلاتر الأمان عشان ميعملش بلوك
       "safetySettings": [
         { "category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE" },
         { "category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE" },
@@ -98,22 +108,25 @@ client.on("message", async (channel, tags, message, self) => {
     if (!apiRes.ok) {
       const txt = await apiRes.text();
       console.error(`API Error: ${txt}`);
+      // لو الخطأ 429، ممكن نبعت رسالة اعتذار بسيطة
+      if (apiRes.status === 429) {
+         console.log("Rate limit hit, cooling down...");
+      }
       return;
     }
 
     const json = await apiRes.json();
     
-    // سطر مهم جداً: هيطبع رد جوجل في اللوج عشان نشوف المشكلة فين لو مردش
+    // طباعة الرد في اللوج للمراقبة
     console.log("Full Gemini Response:", JSON.stringify(json)); 
 
     let answer = json?.candidates?.[0]?.content?.parts?.[0]?.text;
 
-    // لو مفيش رد، نكتب السبب من JSON
     if (!answer) {
-        answer = "جوجل مبعتش رد (ممكن بسبب فلاتر الأمان). بص على اللوج.";
+        answer = "معلش، مش عارف أرد دلوقتي.";
     }
 
-    // تنظيف الرد
+    // تنظيف وتنسيق الرد
     answer = answer.replace(/\n/g, ' ').trim();
     if (answer.length > RESPONSE_MAX_LENGTH) {
         answer = answer.slice(0, RESPONSE_MAX_LENGTH) + "...";
@@ -126,14 +139,14 @@ client.on("message", async (channel, tags, message, self) => {
   }
 });
 
-// --- خدعة لفتح بورت عشان Render ميفصلش البوت ---
+// --- سيرفر وهمي لفتح بورت 3000 عشان Render يفضل شغال ---
 const port = process.env.PORT || 3000;
 const server = http.createServer((req, res) => {
     res.statusCode = 200;
     res.setHeader('Content-Type', 'text/plain');
-    res.end('Bot is running!');
+    res.end('Bot is healthy and running!');
 });
 
 server.listen(port, () => {
-    console.log(`Server running on port ${port}`);
+    console.log(`Dummy server running on port ${port}`);
 });
