@@ -2,6 +2,7 @@
 import tmi from "tmi.js";
 import fetch from "node-fetch";
 import dotenv from "dotenv"; // يفضل استخدام مكتبة لقراءة ملف .env
+import http from "http";
 
 dotenv.config();
 
@@ -110,4 +111,16 @@ client.on("message", async (channel, tags, message, self) => {
   } catch (err) {
     console.error("Gemini Error:", err);
   }
+});
+
+// --- خدعة لفتح بورت عشان Render ميفصلش البوت ---
+const port = process.env.PORT || 3000;
+const server = http.createServer((req, res) => {
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'text/plain');
+    res.end('Bot is running!');
+});
+
+server.listen(port, () => {
+    console.log(`Server running on port ${port}`);
 });
