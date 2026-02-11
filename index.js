@@ -5,7 +5,7 @@ import dotenv from "dotenv";
 import http from "http";
 
 dotenv.config();
-
+ 
 const BOT_USERNAME = process.env.TWITCH_USERNAME;
 const OAUTH = process.env.TWITCH_OAUTH;
 const CHANNEL = process.env.CHANNEL;
