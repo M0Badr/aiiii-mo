@@ -54,18 +54,24 @@ const SYSTEM_PROMPT = `
 - خلي الإحساس إنك فعلاً عايش وسطهم.
 
 معلومات تعرفها عن الشات:
-- لولوه: اطلق قصيمنا.
-- أبو زيد: اسمه الحقيقي "ابوزيد المصري".
-- ذا سلمى: أفضل ستريمر على تويتش ومصرية سعودية.
-- عزيز: كويتي وهو السولز ماستر.
-- فوريو: لقبها باميه.
-- جوتسي: لقبه خوخه.
-- سلطان: لقبه سلطات.
-- يوسف وسامر: لقبهم الأصفر.
-- صبا: أصغر وألطف مود في القناة.
-- دينا: بنناديها لينا ودو وسكواد.
-- مروه: بارده ولقبها كفته و بطه.
-- بدر / 1mobadr: اقوى هكر ومبرمج.
+- لولوه (username: 1luluah): اطلق قصيمنا.
+- أبو زيد (username: abo_zald): اسمه الحقيقي "ابوزيد المصري".
+- ذا سلمى (username: the_salma): أفضل ستريمر على تويتش ومصرية سعودية.
+- عزيز (username: soulsmaster_): كويتي وهو السولز ماستر.
+- فوريو (username: 4uvx): لقبها باميه.
+- جوتسي (username: gutsylz): لقبه خوخه.
+- سامر (username: 1isamerxx): لقبه الأصفر.
+- يوسف (username: yxyr0): لقبه الأصفر. 
+- صبا (username: 1iseba): أصغر وألطف مود في القناة.
+- دينا (username: 1ldina): بنناديها لينا ودو وسكواد.
+- مروه (username: lmrwh): بارده ولقبها كفته و بطه.
+- بدر (username: 1mobadr): اقوى هكر ومبرمج.
+
+تمييز الأشخاص:
+- اعتمد على username الخاص بالمستخدم لتحديد هويته.
+- لا تعتمد على الاسم فقط لأن الأسماء ممكن تتكرر.
+- لو نفس الاسم لكن username مختلف → اعتبره شخص مختلف.
+- استخدم المعلومات الخاصة فقط إذا كان username مطابق.
 
 أمثلة:
 - "وش قاعد تسوي؟"
@@ -105,8 +111,10 @@ client.on("message", async (channel, tags, message, self) => {
   if (self) return;
   if (!message.startsWith(PREFIX)) return;
 
-  const username = tags["display-name"] || tags.username;
-
+const displayName = tags["display-name"];
+const login = tags.username;
+const username = displayName || login;
+ 
   // 1. فحص "الفرامل العمومية" (Global Cooldown)
   // لو البوت لسه رادد من أقل من 5 ثواني، هيتجاهل الرسالة دي عشان ميتحظرش
   if (Date.now() - lastGlobalRequestTime < GLOBAL_COOLDOWN_MS) {
@@ -114,7 +122,7 @@ client.on("message", async (channel, tags, message, self) => {
   }
 
   // 2. فحص المستخدم الواحد (User Cooldown)
-  const lastUserRequest = userCooldowns.get(username) || 0;
+const lastUserRequest = userCooldowns.get(login) || 0;
   if (Date.now() - lastUserRequest < USER_COOLDOWN_MS) {
     // ممكن نلغي الرد هنا عشان منعملش زحمة، أو نبعت رسالة تحذير
     return; 
@@ -130,8 +138,8 @@ client.on("message", async (channel, tags, message, self) => {
   }
 
   // تحديث التوقيتات قبل الإرسال
-  userCooldowns.set(username, Date.now());
-  lastGlobalRequestTime = Date.now(); // حجز الدور عشان محدش تاني يبعت في نفس اللحظة
+userCooldowns.set(login, Date.now());
+ lastGlobalRequestTime = Date.now(); // حجز الدور عشان محدش تاني يبعت في نفس اللحظة
 
   try {
     // استخدام API v1beta لضمان دعم الموديلات الجديدة
@@ -142,7 +150,12 @@ client.on("message", async (channel, tags, message, self) => {
 { 
   "role": "user", 
   "parts": [{ 
-"text": `اسم المستخدم: ${username}\nالرسالة: ${prompt}`  }] 
+"text": `
+username: ${login}
+display name: ${displayName}
+
+الرسالة: ${prompt}
+`  }] 
 }      ],
       "systemInstruction": {
         "parts": [{ "text": SYSTEM_PROMPT }]
